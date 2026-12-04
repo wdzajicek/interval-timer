@@ -230,11 +230,15 @@ function startTimer() {
 }
 
 function enterPrePhase(durationMs) {
+  const initialSeconds = Math.max(1, Math.ceil(durationMs / 1000));
   state = 'pre';
   phaseEndTime = performance.now() + durationMs;
-  lastPreWholeSecond = null;
+  lastPreWholeSecond = initialSeconds;
   displayWrapper.dataset.phase = 'pre';
   phaseBadge.textContent = 'Get Ready';
+  timerDisplay.style.color = getPreTimerColor(0);
+  timerDisplay.textContent = String(initialSeconds);
+  triggerSwellAnimation();
 }
 
 function enterMainPhase(durationMs) {
@@ -245,6 +249,7 @@ function enterMainPhase(durationMs) {
   timerDisplay.classList.remove('swell-tick');
   displayWrapper.dataset.phase = 'main';
   phaseBadge.textContent = settings.mode === 'loop' ? 'Running (Loop)' : 'Running';
+  timerDisplay.textContent = formatMainTime(durationMs);
 }
 
 function stopTimer() {
