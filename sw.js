@@ -1,4 +1,4 @@
-const CACHE_NAME = 'interval-timer-v1';
+const CACHE_NAME = 'interval-timer-v2';
 
 const CORE_ASSETS = [
   './',

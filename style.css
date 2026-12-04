@@ -37,11 +37,17 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
 body {
   margin: 0;
-  min-height: 100dvh;
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
   background-color: var(--bg);
   color: var(--text);
   font-family: 'Roboto', system-ui, -apple-system, sans-serif;
@@ -110,6 +116,8 @@ body {
 
 /* Main Stage */
 .timer-stage {
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -118,6 +126,7 @@ body {
 }
 
 .display-wrapper {
+  min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
