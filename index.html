@@ -1,28 +1,26 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="light dark">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Interval Timer</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./app.js"></script>
-  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <meta name="description" content="Minimalist interval timer and stopwatch web app with pre-timer countdowns, loop mode, lap tracking, and responsive typography." />
+  <link rel="preload" href="./assets/fonts/Roboto-subset.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <header class="app-header">
-    <h1 class="sr-only">Interval Timer</h1>
-    <span id="phase-badge" class="phase-badge" aria-live="polite">Ready</span>
-    
-    <button 
-      type="button" 
-      id="open-settings-btn" 
-      class="icon-btn" 
-      aria-label="Open timer settings"
+    <span id="phase-badge" class="phase-badge" role="status" aria-live="polite">Ready</span>
+    <button
+      id="open-settings-btn"
+      type="button"
+      class="icon-btn"
+      aria-label="Open menu and settings"
       aria-haspopup="dialog"
       aria-controls="settings-dialog"
     >
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
         <line x1="3" y1="6" x2="21" y2="6"></line>
         <line x1="3" y1="12" x2="21" y2="12"></line>
         <line x1="3" y1="18" x2="21" y2="18"></line>
@@ -32,82 +30,149 @@
 
   <main class="timer-stage">
     <div id="display-wrapper" class="display-wrapper" data-phase="idle">
-      <div id="timer-display" class="timer-display" role="timer" aria-off="true">05.00</div>
-      <div id="loop-indicator" class="loop-indicator" hidden>Loop Mode Active</div>
+      <div id="timer-display" class="timer-display" aria-live="off">00.00</div>
+      <div id="stopwatch-lap-live" class="stopwatch-lap-live" hidden>
+        Lap <span id="stopwatch-lap-number">1</span>: <span id="stopwatch-lap-time">00.00</span>
+      </div>
+      <p id="loop-indicator" class="loop-indicator" hidden>Loop Mode Active</p>
+
+      <div id="stopwatch-laps-container" class="stopwatch-laps-container" tabindex="0" aria-label="Recorded laps" hidden>
+        <table class="stopwatch-laps-table">
+          <thead>
+            <tr>
+              <th scope="col">Lap</th>
+              <th scope="col">Lap Time</th>
+              <th scope="col">Overall Time</th>
+            </tr>
+          </thead>
+          <tbody id="stopwatch-laps-body"></tbody>
+        </table>
+      </div>
     </div>
 
-    <div class="controls">
-      <button type="button" id="start-btn" class="primary-btn">Start</button>
-      <button type="button" id="stop-btn" class="secondary-btn" hidden>Stop</button>
+    <div id="timer-controls" class="controls">
+      <button id="start-btn" type="button" class="primary-btn">Start</button>
+      <button id="stop-btn" type="button" class="secondary-btn" hidden>Stop</button>
+    </div>
+
+    <div id="stopwatch-controls" class="controls stopwatch-controls" hidden>
+      <button id="sw-primary-btn" type="button" class="primary-btn">Start</button>
+      <button id="sw-secondary-btn" type="button" class="neutral-btn" disabled>Lap</button>
     </div>
   </main>
 
   <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
-    <form method="dialog" id="settings-form" class="settings-content">
+    <div class="settings-content">
       <div class="settings-header">
-        <h2 id="settings-title">Settings</h2>
-        <button type="button" id="close-settings-btn" class="icon-btn" aria-label="Close settings">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
+        <h2 id="settings-title">Menu &amp; Settings</h2>
+        <div class="header-actions">
+          <button
+            id="save-close-btn"
+            type="button"
+            form="settings-form"
+            class="save-close-btn"
+            aria-label="Save & Close"
+          >
+            <svg
+              aria-hidden="true"
+              xmlns="http://www.w3.org/2000/svg"
+              height="24px"
+              viewBox="0 0 24 24"
+              width="24px"
+              fill="#fff"
+            >
+              <path d="M0 0h24v24H0z" fill="none" />
+              <path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z" />
+            </svg>
+          </button>
+          <button
+            id="close-settings-btn"
+            type="button"
+            class="icon-btn"
+            aria-label="Close settings without saving"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
       </div>
 
-      <fieldset class="setting-group">
-        <legend>Pre-Timer Countdown (Seconds)</legend>
-        <label class="input-field">
-          <span class="sr-only">Pre-timer seconds</span>
-          <input type="number" id="pre-seconds" name="preSeconds" min="0" max="3600" step="1" required>
-        </label>
-      </fieldset>
+      <form id="settings-form" method="dialog">
+        <fieldset class="setting-group">
+          <legend>Tool Mode</legend>
+          <div class="radio-group">
+            <label class="radio-card">
+              <input type="radio" name="toolMode" value="timer" checked />
+              <span>Interval Timer</span>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="toolMode" value="stopwatch" />
+              <span>Stopwatch</span>
+            </label>
+          </div>
+        </fieldset>
 
-      <fieldset class="setting-group">
-        <legend>Main Timer Duration</legend>
-        <div class="duration-grid">
-          <label class="input-field">
-            <span>Hours</span>
-            <input type="number" id="main-hours" name="mainHours" min="0" max="23" step="1" required>
-          </label>
-          <label class="input-field">
-            <span>Minutes</span>
-            <input type="number" id="main-minutes" name="mainMinutes" min="0" max="59" step="1" required>
-          </label>
-          <label class="input-field">
-            <span>Seconds</span>
-            <input type="number" id="main-seconds" name="mainSeconds" min="0" max="59" step="1" required>
-          </label>
+        <div id="timer-settings-fields" class="timer-settings-fields">
+          <fieldset class="setting-group">
+            <legend>Pre-Timer Countdown</legend>
+            <label class="input-field">
+              <span>Seconds</span>
+              <input id="pre-seconds" name="preSeconds" type="number" min="0" max="3600" />
+            </label>
+          </fieldset>
+
+          <fieldset class="setting-group">
+            <legend>Main Timer Duration</legend>
+            <div class="duration-grid">
+              <label class="input-field">
+                <span>Hours</span>
+                <input id="main-hours" name="mainHours" type="number" min="0" max="99" />
+              </label>
+              <label class="input-field">
+                <span>Minutes</span>
+                <input id="main-minutes" name="mainMinutes" type="number" min="0" max="59" />
+              </label>
+              <label class="input-field">
+                <span>Seconds</span>
+                <input id="main-seconds" name="mainSeconds" type="number" min="0" max="59" />
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-group">
+            <legend>Playback Mode</legend>
+            <div class="radio-group">
+              <label class="radio-card">
+                <input type="radio" name="mode" value="single" />
+                <span>Single Run</span>
+              </label>
+              <label class="radio-card">
+                <input type="radio" name="mode" value="loop" />
+                <span>Continuous Loop</span>
+              </label>
+            </div>
+          </fieldset>
         </div>
-      </fieldset>
 
-      <fieldset class="setting-group">
-        <legend>Playback Mode</legend>
-        <div class="radio-group">
-          <label class="radio-card">
-            <input type="radio" name="mode" value="single" checked>
-            <span>Single Run</span>
+        <fieldset class="setting-group">
+          <legend>Appearance</legend>
+          <label class="input-field">
+            <span class="visually-hidden">Theme</span>
+            <select id="theme-select" name="theme">
+              <option value="system">System Default</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
           </label>
-          <label class="radio-card">
-            <input type="radio" name="mode" value="loop">
-            <span>Continuous Loop</span>
-          </label>
-        </div>
-      </fieldset>
+        </fieldset>
 
-      <fieldset class="setting-group">
-        <legend>Color Theme</legend>
-        <label class="input-field">
-          <span class="sr-only">Select color theme</span>
-          <select id="theme-select" name="theme">
-            <option value="system">System Default</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
-      </fieldset>
-
-      <button type="submit" class="primary-btn save-btn">Done</button>
-    </form>
+        <button type="submit" class="primary-btn save-btn">Save</button>
+      </form>
+    </div>
   </dialog>
+
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

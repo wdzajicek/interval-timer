@@ -1,6 +1,7 @@
 const STORAGE_KEY = 'interval_timer_settings_v1';
 
 const DEFAULT_SETTINGS = {
+  toolMode: 'timer', // 'timer' | 'stopwatch'
   preSeconds: 3,
   mainHours: 0,
   mainMinutes: 0,
@@ -9,7 +10,7 @@ const DEFAULT_SETTINGS = {
   theme: 'system' // 'system' | 'light' | 'dark'
 };
 
-// State
+// Interval Timer State
 let settings = loadSettings();
 let state = 'idle'; // 'idle' | 'pre' | 'main'
 let phaseEndTime = 0;
@@ -17,19 +18,39 @@ let lastPreWholeSecond = null;
 let rafId = null;
 let wakeLock = null;
 
+// Stopwatch State
+let swState = 'idle'; // 'idle' | 'running' | 'paused'
+let swElapsedBeforePauseMs = 0;
+let swRunStartTime = 0;
+let swCurrentLapStartMs = 0;
+let swLaps = []; // { lapNumber, lapDurationMs, overallMs }
+let swRafId = null;
+
 // DOM Elements
 const rootEl = document.documentElement;
 const phaseBadge = document.getElementById('phase-badge');
 const displayWrapper = document.getElementById('display-wrapper');
 const timerDisplay = document.getElementById('timer-display');
 const loopIndicator = document.getElementById('loop-indicator');
+const timerControls = document.getElementById('timer-controls');
 const startBtn = document.getElementById('start-btn');
 const stopBtn = document.getElementById('stop-btn');
 
+const stopwatchControls = document.getElementById('stopwatch-controls');
+const swPrimaryBtn = document.getElementById('sw-primary-btn');
+const swSecondaryBtn = document.getElementById('sw-secondary-btn');
+const stopwatchLapLive = document.getElementById('stopwatch-lap-live');
+const stopwatchLapNumber = document.getElementById('stopwatch-lap-number');
+const stopwatchLapTime = document.getElementById('stopwatch-lap-time');
+const stopwatchLapsContainer = document.getElementById('stopwatch-laps-container');
+const stopwatchLapsBody = document.getElementById('stopwatch-laps-body');
+
+const saveCloseBtn = document.getElementById('save-close-btn');
 const settingsDialog = document.getElementById('settings-dialog');
 const openSettingsBtn = document.getElementById('open-settings-btn');
 const closeSettingsBtn = document.getElementById('close-settings-btn');
 const settingsForm = document.getElementById('settings-form');
+const timerSettingsFields = document.getElementById('timer-settings-fields');
 
 const preSecondsInput = document.getElementById('pre-seconds');
 const mainHoursInput = document.getElementById('main-hours');
@@ -40,8 +61,7 @@ const themeSelect = document.getElementById('theme-select');
 // Initialize
 applyTheme(settings.theme);
 syncFormWithSettings();
-updateLayoutClasses();
-renderIdleDisplay();
+applyToolMode();
 
 // Persistence
 function loadSettings() {
@@ -63,7 +83,7 @@ function saveSettings(newSettings) {
   }
 }
 
-// Layout Class Toggle (checks if minutes or hours are active)
+// Layout Class Toggle (checks if minutes or hours are active for Interval Timer)
 function updateLayoutClasses() {
   const hasMinutesOrHours = settings.mainHours > 0 || settings.mainMinutes > 0;
   displayWrapper.classList.toggle('has-minutes-or-hours', hasMinutesOrHours);
@@ -75,6 +95,34 @@ function applyTheme(theme) {
     rootEl.removeAttribute('data-theme');
   } else {
     rootEl.setAttribute('data-theme', theme);
+  }
+}
+
+// Switch between Interval Timer and Stopwatch
+function applyToolMode() {
+  const isStopwatch = settings.toolMode === 'stopwatch';
+
+  if (isStopwatch) {
+    if (state !== 'idle') {
+      stopTimer();
+    }
+    timerControls.hidden = true;
+    stopwatchControls.hidden = false;
+    loopIndicator.hidden = true;
+    displayWrapper.classList.remove('has-minutes-or-hours');
+    displayWrapper.classList.add('stopwatch-mode');
+    renderStopwatchIdleOrPaused();
+  } else {
+    if (swState !== 'idle') {
+      pauseStopwatchInternal();
+    }
+    stopwatchControls.hidden = true;
+    stopwatchLapLive.hidden = true;
+    stopwatchLapsContainer.hidden = true;
+    displayWrapper.classList.remove('stopwatch-mode', 'stopwatch-compact');
+    timerControls.hidden = false;
+    updateLayoutClasses();
+    renderIdleDisplay();
   }
 }
 
@@ -106,9 +154,8 @@ function getPreTimerColor(progress) {
 
   if (progress <= 0.5) {
     return interpolateRgb(red, yellow, progress * 2);
-  } else {
-    return interpolateRgb(yellow, green, (progress - 0.5) * 2);
   }
+  return interpolateRgb(yellow, green, (progress - 0.5) * 2);
 }
 
 function formatMainTime(ms) {
@@ -161,7 +208,7 @@ function triggerSwellAnimation() {
   timerDisplay.classList.add('swell-tick');
 }
 
-// Timer Lifecycle
+// Interval Timer Lifecycle
 function startTimer() {
   const preMs = getPreDurationMs();
   const mainMs = getMainDurationMs();
@@ -256,9 +303,8 @@ function tick(now) {
       timerDisplay.textContent = formatMainTime(0);
       handleCycleComplete();
       return;
-    } else {
-      timerDisplay.textContent = formatMainTime(remaining);
     }
+    timerDisplay.textContent = formatMainTime(remaining);
   }
 
   rafId = requestAnimationFrame(tick);
@@ -279,6 +325,152 @@ function handleCycleComplete() {
   }
 }
 
+// Stopwatch Logic
+function getStopwatchOverallMs(now = performance.now()) {
+  if (swState === 'running') {
+    return swElapsedBeforePauseMs + (now - swRunStartTime);
+  }
+  return swElapsedBeforePauseMs;
+}
+
+function syncStopwatchScale(overallMs) {
+  const showCompact = overallMs >= 60000 || swLaps.length > 0;
+  displayWrapper.classList.toggle('stopwatch-compact', showCompact);
+}
+
+function updateStopwatchButtons() {
+  if (swState === 'idle') {
+    swPrimaryBtn.textContent = 'Start';
+    swPrimaryBtn.className = 'primary-btn';
+    swSecondaryBtn.textContent = 'Lap';
+    swSecondaryBtn.disabled = true;
+    phaseBadge.textContent = 'Stopwatch Ready';
+  } else if (swState === 'running') {
+    swPrimaryBtn.textContent = 'Stop';
+    swPrimaryBtn.className = 'secondary-btn';
+    swSecondaryBtn.textContent = 'Lap';
+    swSecondaryBtn.disabled = false;
+    phaseBadge.textContent = 'Stopwatch Running';
+  } else if (swState === 'paused') {
+    swPrimaryBtn.textContent = 'Resume';
+    swPrimaryBtn.className = 'primary-btn';
+    swSecondaryBtn.textContent = 'Reset';
+    swSecondaryBtn.disabled = false;
+    phaseBadge.textContent = 'Stopwatch Paused';
+  }
+}
+
+function renderLapsTable() {
+  if (swLaps.length === 0) {
+    stopwatchLapsContainer.hidden = true;
+    stopwatchLapsBody.innerHTML = '';
+    return;
+  }
+
+  stopwatchLapsContainer.hidden = false;
+  let rowsHtml = '';
+  for (let i = swLaps.length - 1; i >= 0; i -= 1) {
+    const entry = swLaps[i];
+    rowsHtml += `
+      <tr>
+        <td>${entry.lapNumber}</td>
+        <td>${formatMainTime(entry.lapDurationMs)}</td>
+        <td>${formatMainTime(entry.overallMs)}</td>
+      </tr>
+    `;
+  }
+  stopwatchLapsBody.innerHTML = rowsHtml;
+}
+
+function renderStopwatchValues(overallMs) {
+  timerDisplay.textContent = formatMainTime(overallMs);
+  syncStopwatchScale(overallMs);
+
+  if (swLaps.length > 0 || swState !== 'idle') {
+    const activeLapNumber = swLaps.length + 1;
+    const activeLapDurationMs = Math.max(0, overallMs - swCurrentLapStartMs);
+    stopwatchLapLive.hidden = false;
+    stopwatchLapNumber.textContent = String(activeLapNumber);
+    stopwatchLapTime.textContent = formatMainTime(activeLapDurationMs);
+  } else {
+    stopwatchLapLive.hidden = true;
+  }
+}
+
+function renderStopwatchIdleOrPaused() {
+  displayWrapper.dataset.phase = swState === 'running' ? 'main' : 'idle';
+  timerDisplay.style.color = '';
+  timerDisplay.classList.remove('swell-tick');
+  updateStopwatchButtons();
+  renderLapsTable();
+  renderStopwatchValues(swElapsedBeforePauseMs);
+}
+
+function startOrResumeStopwatch() {
+  swState = 'running';
+  swRunStartTime = performance.now();
+  displayWrapper.dataset.phase = 'main';
+  updateStopwatchButtons();
+  requestWakeLock();
+
+  if (swRafId) {
+    cancelAnimationFrame(swRafId);
+  }
+  swRafId = requestAnimationFrame(stopwatchTick);
+}
+
+function pauseStopwatchInternal() {
+  if (swState !== 'running') return;
+  const now = performance.now();
+  swElapsedBeforePauseMs += now - swRunStartTime;
+  swState = 'paused';
+
+  if (swRafId) {
+    cancelAnimationFrame(swRafId);
+    swRafId = null;
+  }
+  releaseWakeLock();
+  renderStopwatchIdleOrPaused();
+}
+
+function recordStopwatchLap() {
+  if (swState !== 'running') return;
+  const overallMs = getStopwatchOverallMs();
+  const lapDurationMs = Math.max(0, overallMs - swCurrentLapStartMs);
+  const lapNumber = swLaps.length + 1;
+
+  swLaps.push({
+    lapNumber,
+    lapDurationMs,
+    overallMs
+  });
+  swCurrentLapStartMs = overallMs;
+
+  renderLapsTable();
+  renderStopwatchValues(overallMs);
+}
+
+function resetStopwatch() {
+  if (swRafId) {
+    cancelAnimationFrame(swRafId);
+    swRafId = null;
+  }
+  swState = 'idle';
+  swElapsedBeforePauseMs = 0;
+  swRunStartTime = 0;
+  swCurrentLapStartMs = 0;
+  swLaps = [];
+  releaseWakeLock();
+  renderStopwatchIdleOrPaused();
+}
+
+function stopwatchTick(now) {
+  if (swState !== 'running') return;
+  const overallMs = swElapsedBeforePauseMs + (now - swRunStartTime);
+  renderStopwatchValues(overallMs);
+  swRafId = requestAnimationFrame(stopwatchTick);
+}
+
 // Settings UI Handlers
 function syncFormWithSettings() {
   preSecondsInput.value = settings.preSeconds;
@@ -287,9 +479,20 @@ function syncFormWithSettings() {
   mainSecondsInput.value = settings.mainSeconds;
   themeSelect.value = settings.theme;
 
+  const toolRadio = settingsForm.querySelector(`input[name="toolMode"][value="${settings.toolMode}"]`);
+  if (toolRadio) toolRadio.checked = true;
+
   const modeRadio = settingsForm.querySelector(`input[name="mode"][value="${settings.mode}"]`);
   if (modeRadio) modeRadio.checked = true;
+
+  timerSettingsFields.hidden = settings.toolMode === 'stopwatch';
 }
+
+settingsForm.addEventListener('change', (e) => {
+  if (e.target.name === 'toolMode') {
+    timerSettingsFields.hidden = e.target.value === 'stopwatch';
+  }
+});
 
 openSettingsBtn.addEventListener('click', () => {
   syncFormWithSettings();
@@ -313,6 +516,7 @@ themeSelect.addEventListener('change', (e) => {
 settingsForm.addEventListener('submit', () => {
   const formData = new FormData(settingsForm);
   const updated = {
+    toolMode: formData.get('toolMode') === 'stopwatch' ? 'stopwatch' : 'timer',
     preSeconds: Math.max(0, parseInt(formData.get('preSeconds'), 10) || 0),
     mainHours: Math.max(0, parseInt(formData.get('mainHours'), 10) || 0),
     mainMinutes: Math.max(0, Math.min(59, parseInt(formData.get('mainMinutes'), 10) || 0)),
@@ -321,11 +525,45 @@ settingsForm.addEventListener('submit', () => {
     theme: ['system', 'light', 'dark'].includes(formData.get('theme')) ? formData.get('theme') : 'system'
   };
 
+  const toolModeChanged = updated.toolMode !== settings.toolMode;
   saveSettings(updated);
   applyTheme(updated.theme);
-  updateLayoutClasses();
-  renderIdleDisplay();
+
+  if (toolModeChanged) {
+    applyToolMode();
+  } else if (settings.toolMode === 'timer') {
+    updateLayoutClasses();
+    renderIdleDisplay();
+  }
 });
 
 startBtn.addEventListener('click', startTimer);
 stopBtn.addEventListener('click', stopTimer);
+
+swPrimaryBtn.addEventListener('click', () => {
+  if (swState === 'idle' || swState === 'paused') {
+    startOrResumeStopwatch();
+  } else if (swState === 'running') {
+    pauseStopwatchInternal();
+  }
+});
+
+swSecondaryBtn.addEventListener('click', () => {
+  if (swState === 'running') {
+    recordStopwatchLap();
+  } else if (swState === 'paused') {
+    resetStopwatch();
+  }
+});
+
+saveCloseBtn.addEventListener('click', () => {
+  settingsForm.requestSubmit();
+  settingsDialog.close();
+});
+
+export default {
+  getSettings: () => ({ ...settings }),
+  startTimer,
+  stopTimer,
+  resetStopwatch
+};
